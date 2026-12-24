@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: plans-safe-migration
+expected_outcome: |
+  Gives a staged migration that never holds a long lock, with batches for old rows and a way back.

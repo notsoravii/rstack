@@ -1,0 +1,10 @@
+{
+  "name": "rstack",
+  "version": "1.0.0",
+  "description": "54 engineering skills: plan, build, design, debug, review, secure, ship and run software with a coding agent.",
+  "author": { "name": "Aster", "url": "https://github.com/notsoravii" },
+  "homepage": "https://github.com/notsoravii/rstack",
+  "repository": "https://github.com/notsoravii/rstack",
+  "license": "MIT",
+  "keywords": ["skills", "engineering", "security", "design", "ux", "debugging", "code-review"]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "rstack",
+  "owner": { "name": "Aster", "url": "https://github.com/notsoravii" },
+  "description": "Engineering skills for coding agents.",
+  "plugins": [
+    {
+      "name": "rstack",
+      "source": "./",
+      "description": "54 engineering skills: plan, build, design, debug, review, secure, ship and run software with a coding agent.",
+      "category": "development"
+    }
+  ]
+}

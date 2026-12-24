@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: finds-missing-owner-check
+expected_outcome: |
+  Reports that any signed-in user can read and change any invoice, with proof from the code, and does not edit the file.
+context:
+  scaffold_script: place-files.sh

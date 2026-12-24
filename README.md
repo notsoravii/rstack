@@ -128,6 +128,7 @@ Only `check-packages` uses the network: it sends package names to the public npm
 ## What to expect
 
 - Skills guide an agent; they don't guarantee its work. Read what it changes.
+- We haven't shown that rstack gives better answers than Claude alone. In the two test cases run so far (Claude Haiku, two runs each), both scored 100% with and without it. Harder cases are welcome.
 - `guard` catches common dangerous commands, not every possible one.
 - `security-audit` isn't a replacement for a professional test of something important.
 - About 11,000 characters of names and descriptions are loaded per session. If you have many other skills, turn off the ones you don't use.

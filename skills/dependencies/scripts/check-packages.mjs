@@ -24,13 +24,38 @@ export function distance(a, b) { // edits between two names; a swap of neighbour
 export const plain = (kind, name) => kind === 'npm' ? name.replace(/(.)@.*$/, '$1') : name.replace(/[\s[<>=!~;].*$/, '').toLowerCase().replace(/[-_.]+/g, '-');
 export const lookalike = (kind, name) => name.length > 3 && !KNOWN[kind].includes(name) ? KNOWN[kind].find(k => k.length > 3 && distance(name, k) === 1) : undefined;
 
+const isPublicNpmRegistry = url => {
+  try { return new URL(url).hostname.toLowerCase() === 'registry.npmjs.org'; } catch { return false; }
+};
+const isLocalOrGitSpec = spec => /^(file|link|workspace|portal|git|github|https?)[:+]|^[\w.-]+\/[\w.-]+(#|$)/.test(spec);
+
 export function fromPackageJson(text, npmrc = '') {
-  const pkg = JSON.parse(text), privateScopes = [...npmrc.matchAll(/^\s*(@[^:\s]+):registry\s*=\s*(\S+)/gm)].filter(m => !m[2].includes('registry.npmjs.org')).map(m => m[1]);
-  return Object.entries({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies })
-    .filter(([name, spec]) => !/^(file|link|workspace|portal|git|github|https?)[:+]|^[\w.-]+\/[\w.-]+(#|$)/.test(spec) && !privateScopes.includes(name.split('/')[0]))
-    .map(([name, spec]) => spec.startsWith('npm:') ? plain('npm', spec.slice(4)) : name);
+  const pkg = JSON.parse(text);
+  const globalMatch = npmrc.match(/^\s*registry\s*=\s*(\S+)/gm);
+  if (globalMatch) {
+    const lastUrl = globalMatch.at(-1).split('=').slice(1).join('=').trim();
+    if (!isPublicNpmRegistry(lastUrl)) return [];
+  }
+  const privateScopes = [...npmrc.matchAll(/^\s*(@[^:\s]+):registry\s*=\s*(\S+)/gm)]
+    .filter(m => !isPublicNpmRegistry(m[2]))
+    .map(m => m[1]);
+  const out = [];
+  for (const section of [pkg.dependencies, pkg.devDependencies, pkg.optionalDependencies, pkg.peerDependencies]) {
+    if (!section || typeof section !== 'object') continue;
+    for (const [name, spec] of Object.entries(section)) {
+      if (typeof spec !== 'string' || isLocalOrGitSpec(spec)) continue;
+      const target = spec.startsWith('npm:') ? plain('npm', spec.slice(4)) : name;
+      if (privateScopes.includes(target.split('/')[0])) continue;
+      out.push(target);
+    }
+  }
+  return out;
 }
-export const fromRequirements = text => text.split(/\r?\n/).map(l => l.replace(/(^|\s)#.*/, '').trim()).filter(l => l && !l.startsWith('-') && !/^[a-z+]+:\/\/|\s@\s|^[./]/i.test(l)).map(l => l.match(/^[A-Za-z0-9._-]+/)?.[0]).filter(Boolean);
+export const fromRequirements = text => text.split(/\r?\n/)
+  .map(l => l.replace(/(^|\s)#.*/, '').trim())
+  .filter(l => l && !l.startsWith('-') && !/^[a-z+]+:\/\/|@\s*[a-z][a-z0-9+.-]*:\/\/|\s@\s|^[./]|\.(?:whl|tar\.gz|tgz|zip)$/i.test(l))
+  .map(l => l.match(/^[A-Za-z0-9._-]+/)?.[0])
+  .filter(Boolean);
 
 async function look(kind, name) {
   const url = kind === 'npm' ? `https://registry.npmjs.org/${name.replace('/', '%2f')}` : `https://pypi.org/pypi/${encodeURIComponent(name)}/json`;
@@ -49,20 +74,25 @@ async function look(kind, name) {
 }
 
 async function main(args) {
-  const list = [], skip = new Set(); let kind = null, dry = false;
+  const list = [], skipRaw = []; let kind = null, dry = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '--npm' || a === '--pypi') kind = a.slice(2);
     else if (a === '--dry-run') dry = true;
-    else if (a === '--skip') (args[++i] ?? '').split(',').forEach(n => skip.add(n));
+    else if (a === '--skip') {
+      const next = args[++i];
+      if (!next || next.startsWith('--')) throw new Error('--skip needs a comma-separated list of package names');
+      next.split(',').map(s => s.trim()).filter(Boolean).forEach(n => skipRaw.push(n));
+    }
     else if (a.startsWith('--')) throw new Error(`unknown option ${a}`);
+    else if (existsSync(a) && basename(a) === 'package.json') { kind = null; const rc = join(dirname(a), '.npmrc'); fromPackageJson(readFileSync(a, 'utf8'), existsSync(rc) ? readFileSync(rc, 'utf8') : '').forEach(n => list.push(['npm', n])); }
+    else if (existsSync(a) && a.endsWith('.txt')) { kind = null; fromRequirements(readFileSync(a, 'utf8')).forEach(n => list.push(['pypi', n])); }
     else if (kind) list.push([kind, a]);
     else if (!existsSync(a)) throw new Error(`no such file: ${a} (put names after --npm or --pypi)`);
-    else if (basename(a) === 'package.json') { const rc = join(dirname(a), '.npmrc'); fromPackageJson(readFileSync(a, 'utf8'), existsSync(rc) ? readFileSync(rc, 'utf8') : '').forEach(n => list.push(['npm', n])); }
-    else if (a.endsWith('.txt')) fromRequirements(readFileSync(a, 'utf8')).forEach(n => list.push(['pypi', n]));
     else throw new Error(`can't read ${a}: give a package.json or a requirements .txt file`);
   }
-  const todo = [...new Map(list.map(([k, n]) => [k, plain(k, n)]).filter(([, n]) => !skip.has(n)).map(x => [x.join(':'), x])).values()];
+  const skipped = (k, n) => skipRaw.some(s => s === n || plain(k, s) === n);
+  const todo = [...new Map(list.map(([k, n]) => [k, plain(k, n)]).filter(([k, n]) => !skipped(k, n)).map(x => [x.join(':'), x])).values()];
   if (!todo.length) { console.log('Nothing to check.'); return 0; }
   if (dry) { console.log(`Would send ${todo.length} name(s):\n${todo.map(([k, n]) => `  ${k}  ${n}`).join('\n')}`); return 0; }
   const found = []; for (let i = 0; i < todo.length; i += 8) found.push(...await Promise.all(todo.slice(i, i + 8).map(([k, n]) => look(k, n))));

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks every skill: name, description, length, links, bundled files, and the router table.
 // usage: check.mjs [--against <folder>]...   (--against also looks for passages shared with another repo's Markdown)
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +14,8 @@ function* markdown(dir) {
     if (e.isDirectory()) yield* markdown(p); else if (e.isFile() && e.name.endsWith('.md')) yield p;
   }
 }
-const names = readdirSync(skills), router = readFileSync(join(skills, 'rstack', 'SKILL.md'), 'utf8'), readme = readFileSync(join(root, 'README.md'), 'utf8');
+const names = readdirSync(skills, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name);
+const router = readFileSync(join(skills, 'rstack', 'SKILL.md'), 'utf8'), readme = readFileSync(join(root, 'README.md'), 'utf8');
 let listed = 0;
 for (const name of names) {
   const dir = join(skills, name), text = readFileSync(join(dir, 'SKILL.md'), 'utf8'), m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
@@ -33,7 +34,15 @@ for (const name of names) {
 }
 for (const [, name] of router.matchAll(/`([a-z][a-z-]+)`/g)) if (!names.includes(name)) bad('rstack', `points to "${name}", which does not exist`);
 
-const sources = process.argv.flatMap((a, i, all) => all[i - 1] === '--against' ? [a] : []);
+const args = process.argv.slice(2), sources = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--against') {
+    const dir = args[++i];
+    if (!dir || dir.startsWith('--')) { console.error('--against needs a folder path'); process.exit(2); }
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) { console.error(`--against folder does not exist: ${dir}`); process.exit(2); }
+    sources.push(dir);
+  }
+}
 if (sources.length) {
   const SIZE = 8, runs = text => { const w = text.toLowerCase().match(/[a-z0-9']+/g) ?? []; return w.slice(0, Math.max(0, w.length - SIZE + 1)).map((_, i) => w.slice(i, i + SIZE).join(' ')); };
   const ours = new Map(); for (const f of markdown(skills)) for (const r of runs(readFileSync(f, 'utf8'))) ours.set(r, relative(root, f));
